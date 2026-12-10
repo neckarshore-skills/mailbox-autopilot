@@ -96,11 +96,19 @@ read_job_with() { # interpreter arm mode action [job arguments]
   domain=$(proven_domain)
   if [ "$domain" = none ]; then
     run_job_with "$@"
-    return
+  else
+    run_job_with "$@" --search-domain "$domain"
+    if ! "$PY" "$DIR/show.py" --listed "$DIR/out/$2-$3.out"; then
+      die "$2: the keychain was not on the job's search list. Stop here, and tell Obi"
+    fi
   fi
-  run_job_with "$@" --search-domain "$domain"
-  if ! "$PY" "$DIR/show.py" --listed "$DIR/out/$2-$3.out"; then
-    die "$2: the keychain was not on the job's search list. Stop here, and tell Obi"
+  unlock_held "$2" "$4" "$DIR/out/$2-$3.out"
+}
+
+unlock_held() { # arm action out-file. C1 (James on #114): a failed unlock tested nothing
+  [ "$2" = unlock-read ] || return 0
+  if ! "$PY" "$DIR/show.py" --unlocked "$3"; then
+    die "$1: the unlock failed, so this arm tested nothing. Stop here, and tell Obi"
   fi
 }
 
@@ -264,6 +272,7 @@ cmd_arm4_read() {
   if [ "$domain" != none ] && ! "$PY" "$DIR/show.py" --listed "$DIR/out/arm4-boot.out"; then
     die "arm4: the keychain was not on the job's search list. Stop here, and tell Obi"
   fi
+  unlock_held arm4 unlock-read "$DIR/out/arm4-boot.out"
 }
 
 cmd_arm4b() { # the state of the 14 runs a day: the owner logged in, the bot not

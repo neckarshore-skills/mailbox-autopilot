@@ -646,6 +646,9 @@ if domain:
     r["search"] = {"domain": domain, "target": kc, "search_list": effective,
                    "on_list": listed or wrong}
     listed = listed and not wrong
+if action == "unlock-read":
+    bad = arm in os.environ.get("WALK_FAIL_UNLOCK", "").split(",")
+    r["unlock"] = {"rc": 1 if bad else 0, "errors": ["unlock-keychain: returned 51"] if bad else []}
 if action in ("read", "unlock-read"):
     # job.both_reads: the list route only where the list reaches, the path route always.
     if listed:
@@ -777,6 +780,7 @@ def test_the_whole_sitting_walks_through_and_later_arms_use_the_half_that_read(w
                 "arm": "arm4",
                 "mode": "drop",
                 "facts": {"home_env": "/Users/mbxprobe"},
+                "unlock": {"rc": 0, "errors": []},  # job.unlock_and_read records it
                 "search": {
                     "domain": "user",
                     "target": PROBE_KC,
@@ -936,3 +940,28 @@ def test_the_plist_is_valid_and_keeps_stderr(user, shaped):
     doc = plistlib.loads(job.plist(label="l", program=["p"], out="o", err="e", user=user))
     assert doc["RunAtLoad"] is True and doc["StandardErrorPath"] == "e"
     assert ("UserName" in doc) is shaped
+
+
+# C1: the runner stops on a failed unlock like on its other stop rules.
+@pytest.mark.parametrize(
+    "lines, ok",
+    [
+        (({"arm": "arm6a", "unlock": {"rc": 0, "errors": []}},), True),
+        (({"arm": "arm6a", "unlock": {"rc": 1, "errors": []}},), False),
+        (({"arm": "arm6a", "unlock": {"rc": 0, "errors": ["unlock-keychain: bad"]}},), False),
+        (({"arm": "arm6a"},), False),  # an unlocking job that recorded no unlock at all
+        ((), False),
+    ],
+    ids=["unlocked", "rc", "errors", "no-unlock-record", "empty"],
+)
+def test_the_runner_learns_whether_the_unlock_succeeded(tmp_path, lines, ok):
+    assert show.unlocked(_report(tmp_path, *lines)) is ok
+
+
+def test_a_failed_unlock_stops_the_run_before_the_next_arm(walk):
+    r = walk("setup", "arm2", "arm3", WALK_READS="arm3a")
+    assert r.returncode == 0, r.stderr
+    r = walk("arm6", WALK_READS="arm3a", WALK_FAIL_UNLOCK="arm6a")
+    assert r.returncode == 2 and "arm6a: the unlock failed" in r.stderr
+    arms = [a[a.index("--arm") + 1] for a in walk.jobs()]
+    assert "arm6a" in arms and "arm6b" not in arms

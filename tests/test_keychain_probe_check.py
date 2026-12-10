@@ -274,3 +274,47 @@ def test_no_report_and_a_broken_line_are_told_apart_from_a_deviation(tmp_path):
     result = _run(str(broken))
     assert result.returncode == 2
     assert "Traceback" not in result.stderr
+
+
+# C1 (James, 2026-11-28, read of #114 at e362106): check.py never read `unlock`. Arms 6a/6b
+# expect "no canary", and a keychain that stayed locked is classed `locked`, which fits that.
+# So a failed unlock in the red control was reported as MATCHES, when nothing was tested.
+FAILED_UNLOCK = {"rc": 1, "errors": ["unlock-keychain: returned 1"]}
+
+
+def _unlock_failed(record):
+    return {**record, "unlock": FAILED_UNLOCK}
+
+
+@pytest.mark.parametrize(
+    "key, record",
+    [
+        ("arm6a/drop", _unlock_failed(_by_path("arm6a", -25293))),
+        ("arm6b/drop", _unlock_failed(_read("arm6b", "KeyringLocked", status=-25308))),
+    ],
+    ids=["arm6a-path-25293", "arm6b-list-locked"],
+)
+def test_a_failed_unlock_deviates_whatever_was_read(key, record):
+    verdict, text = next((v, t) for v, n, t in check.judge(_sitting(**{key: record})) if n == key)
+    assert verdict == "DEVIATES"
+    assert "unlock failed" in text
+
+
+def test_a_failed_unlock_with_only_an_errors_entry_deviates():
+    record = {**_read("arm7"), "unlock": {"rc": 0, "errors": ["unlock-keychain: bad"]}}
+    assert _verdicts(_sitting(**{"arm7/drop": record}))["arm7/drop"] == "DEVIATES"
+
+
+def test_a_successful_unlock_is_judged_as_before():
+    record = {**_by_path("arm6a", -25293), "unlock": {"rc": 0, "errors": []}}
+    assert _verdicts(_sitting(**{"arm6a/drop": record}))["arm6a/drop"] == "MATCHES"
+
+
+def test_an_arm_3_half_whose_unlock_failed_cannot_be_the_half_that_read():
+    halves = {
+        "arm3a/drop": _unlock_failed(_read("arm3a", "value", canary=True)),
+        "arm3b/drop": _read("arm3b"),
+        "arm3c/drop": _read("arm3c"),
+    }
+    verdicts = _verdicts(_sitting(**halves))
+    assert verdicts["arm3"] == "DEVIATES"

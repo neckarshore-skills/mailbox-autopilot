@@ -63,12 +63,22 @@ def _path_class(read: dict) -> str:
     return PATH_CLASS.get(read.get("osstatus"), NO_CANARY)
 
 
+def _unlock_failed(r: dict) -> bool:
+    """C1 (James on #114): an unlocking arm whose unlock failed tested nothing. A keychain
+    that stayed locked is classed `locked`, which fits arm 6's "no canary", so without this
+    the red control would read MATCHES. Same test as show.line's UNLOCK FAILED."""
+    unlock = r.get("unlock")
+    return isinstance(unlock, dict) and bool(unlock.get("rc") or unlock.get("errors"))
+
+
 def _routes(r: dict) -> tuple[list[tuple[str, str | None, str]], str]:
     """(route, class or None, detail) per route the record holds, or a reason it holds none.
     A list route the job set but did not reach is a route with no class: in sitting 2 its
     `none` was taken for "missing"."""
     if "failed" in r:
         return [], f"failed in the job ({r['failed']})"
+    if _unlock_failed(r):
+        return [], f"unlock failed ({r['unlock'].get('rc')}), so nothing was tested"
     out = []
     search = r.get("search")
     if "read" in r and (search is None or reached(r)):

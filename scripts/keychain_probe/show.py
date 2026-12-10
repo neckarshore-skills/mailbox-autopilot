@@ -85,6 +85,19 @@ def listed(path: str) -> bool:
     return bool(found) and all(reached(r) for r in found)
 
 
+def unlocked(path: str) -> bool:
+    """Every job in this file unlocked the keychain: rc 0 and no errors. A job that recorded
+    no unlock at all fails too. C1 (James on #114): the runner stops on a failed unlock,
+    because an arm read on a keychain that stayed locked tests nothing."""
+    found = records(path)
+    return bool(found) and all(
+        isinstance(r.get("unlock"), dict)
+        and not r["unlock"].get("rc")
+        and not r["unlock"].get("errors")
+        for r in found
+    )
+
+
 def winner(path: str) -> str:
     """Route and partition of the first half of arm 3 that read the canary, the list route
     first because it leaves the host's read path as it is, or nothing."""
@@ -99,6 +112,8 @@ def winner(path: str) -> str:
 if __name__ == "__main__":
     if sys.argv[1] == "--prepared":
         sys.exit(0 if prepared(sys.argv[2]) else 1)
+    if sys.argv[1] == "--unlocked":
+        sys.exit(0 if unlocked(sys.argv[2]) else 1)
     if sys.argv[1] == "--listed":
         sys.exit(0 if listed(sys.argv[2]) else 1)
     if sys.argv[1] == "--winner":
